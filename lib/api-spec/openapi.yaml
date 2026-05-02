@@ -3,20 +3,30 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: AI Hairstyle Advisor API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: auth
+    description: Authentication operations
+  - name: analysis
+    description: Face analysis operations
+  - name: hairstyles
+    description: Hairstyle catalog operations
+  - name: settings
+    description: User settings operations
+  - name: stats
+    description: Usage statistics
+
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +34,292 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /auth/register:
+    post:
+      operationId: register
+      tags: [auth]
+      summary: Register a new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterBody"
+      responses:
+        "201":
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      summary: Login user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginBody"
+      responses:
+        "200":
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      summary: Logout user
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+
+  /auth/me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      summary: Get current user
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /analyses:
+    get:
+      operationId: listAnalyses
+      tags: [analysis]
+      summary: List user face analyses
+      parameters:
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 20
+        - in: query
+          name: offset
+          schema:
+            type: integer
+            default: 0
+      responses:
+        "200":
+          description: List of analyses
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysesList"
+    post:
+      operationId: createAnalysis
+      tags: [analysis]
+      summary: Analyze a face image using the user's Gemini API key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAnalysisBody"
+      responses:
+        "201":
+          description: Analysis created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisWithRecommendations"
+        "400":
+          description: Missing API key or invalid image
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /analyses/{id}:
+    get:
+      operationId: getAnalysis
+      tags: [analysis]
+      summary: Get a face analysis by ID
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Analysis details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisWithRecommendations"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteAnalysis
+      tags: [analysis]
+      summary: Delete a face analysis
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+
+  /hairstyles:
+    get:
+      operationId: listHairstyles
+      tags: [hairstyles]
+      summary: Get hairstyle catalog
+      parameters:
+        - in: query
+          name: face_shape
+          schema:
+            type: string
+        - in: query
+          name: gender
+          schema:
+            type: string
+        - in: query
+          name: category
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of hairstyles
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HairstylesList"
+
+  /hairstyles/popular:
+    get:
+      operationId: getPopularHairstyles
+      tags: [hairstyles]
+      summary: Get most popular hairstyles
+      responses:
+        "200":
+          description: Popular hairstyles
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HairstylesList"
+
+  /settings:
+    get:
+      operationId: getSettings
+      tags: [settings]
+      summary: Get user settings
+      responses:
+        "200":
+          description: User settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSettings"
+    put:
+      operationId: updateSettings
+      tags: [settings]
+      summary: Update user settings (including Gemini API key)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSettingsBody"
+      responses:
+        "200":
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSettings"
+
+  /settings/validate-api-key:
+    post:
+      operationId: validateApiKey
+      tags: [settings]
+      summary: Validate a Gemini API key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ValidateApiKeyBody"
+      responses:
+        "200":
+          description: Validation result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidateApiKeyResponse"
+
+  /stats/usage:
+    get:
+      operationId: getUsageStats
+      tags: [stats]
+      summary: Get user API usage statistics
+      responses:
+        "200":
+          description: Usage statistics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UsageStats"
+
+  /stats/summary:
+    get:
+      operationId: getDashboardSummary
+      tags: [stats]
+      summary: Dashboard summary for the current user
+      responses:
+        "200":
+          description: Summary data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+
 components:
   schemas:
     HealthStatus:
@@ -31,6 +327,293 @@ components:
       properties:
         status:
           type: string
-      required:
-        - status
+      required: [status]
 
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+      required: [error, message]
+
+    MessageResponse:
+      type: object
+      properties:
+        message:
+          type: string
+      required: [message]
+
+    RegisterBody:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 6
+        full_name:
+          type: string
+      required: [email, password, full_name]
+
+    LoginBody:
+      type: object
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+      required: [email, password]
+
+    AuthResponse:
+      type: object
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        message:
+          type: string
+      required: [user, message]
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        full_name:
+          type: string
+        subscription_type:
+          type: string
+        api_usage_count:
+          type: integer
+        api_usage_limit:
+          type: integer
+        created_at:
+          type: string
+      required: [id, email, full_name, subscription_type, api_usage_count, api_usage_limit, created_at]
+
+    CreateAnalysisBody:
+      type: object
+      properties:
+        image_base64:
+          type: string
+          description: Base64-encoded JPEG image
+        image_url:
+          type: string
+          description: URL of already-uploaded image
+      required: [image_base64]
+
+    FaceAnalysis:
+      type: object
+      properties:
+        id:
+          type: string
+        user_id:
+          type: string
+        original_image_url:
+          type: string
+        face_shape:
+          type: string
+        hair_type:
+          type: string
+        hair_density:
+          type: string
+        skin_tone:
+          type: string
+        confidence_score:
+          type: number
+        analysis_ar:
+          type: string
+        created_at:
+          type: string
+      required: [id, user_id, original_image_url, face_shape, hair_type, hair_density, skin_tone, confidence_score, created_at]
+
+    Recommendation:
+      type: object
+      properties:
+        id:
+          type: string
+        hairstyle_name:
+          type: string
+        hairstyle_name_ar:
+          type: string
+        recommendation_type:
+          type: string
+        ai_reason_ar:
+          type: string
+        suitability_score:
+          type: integer
+        image_url:
+          type: string
+      required: [id, hairstyle_name, hairstyle_name_ar, recommendation_type, ai_reason_ar, suitability_score]
+
+    AnalysisWithRecommendations:
+      type: object
+      properties:
+        analysis:
+          $ref: "#/components/schemas/FaceAnalysis"
+        recommendations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Recommendation"
+      required: [analysis, recommendations]
+
+    AnalysesList:
+      type: object
+      properties:
+        analyses:
+          type: array
+          items:
+            $ref: "#/components/schemas/FaceAnalysis"
+        total:
+          type: integer
+      required: [analyses, total]
+
+    Hairstyle:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        name_ar:
+          type: string
+        description:
+          type: string
+        description_ar:
+          type: string
+        image_url:
+          type: string
+        category:
+          type: string
+        gender:
+          type: string
+        suitable_face_shapes:
+          type: array
+          items:
+            type: string
+        suitable_hair_types:
+          type: array
+          items:
+            type: string
+        popularity_score:
+          type: integer
+        times_recommended:
+          type: integer
+      required: [id, name, name_ar, image_url, category, gender, suitable_face_shapes, suitable_hair_types, popularity_score, times_recommended]
+
+    HairstylesList:
+      type: object
+      properties:
+        hairstyles:
+          type: array
+          items:
+            $ref: "#/components/schemas/Hairstyle"
+      required: [hairstyles]
+
+    UserSettings:
+      type: object
+      properties:
+        id:
+          type: string
+        user_id:
+          type: string
+        has_gemini_api_key:
+          type: boolean
+        gemini_model:
+          type: string
+        theme:
+          type: string
+        results_per_page:
+          type: integer
+        email_notifications:
+          type: boolean
+      required: [id, user_id, has_gemini_api_key, gemini_model, theme, results_per_page, email_notifications]
+
+    UpdateSettingsBody:
+      type: object
+      properties:
+        gemini_api_key:
+          type: string
+        gemini_model:
+          type: string
+        theme:
+          type: string
+        results_per_page:
+          type: integer
+        email_notifications:
+          type: boolean
+
+    ValidateApiKeyBody:
+      type: object
+      properties:
+        api_key:
+          type: string
+      required: [api_key]
+
+    ValidateApiKeyResponse:
+      type: object
+      properties:
+        valid:
+          type: boolean
+        message:
+          type: string
+      required: [valid, message]
+
+    UsageStats:
+      type: object
+      properties:
+        total_requests:
+          type: integer
+        successful_requests:
+          type: integer
+        failed_requests:
+          type: integer
+        monthly_limit:
+          type: integer
+        monthly_used:
+          type: integer
+        monthly_remaining:
+          type: integer
+        usage_percentage:
+          type: number
+        recent_logs:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApiLog"
+      required: [total_requests, successful_requests, failed_requests, monthly_limit, monthly_used, monthly_remaining, usage_percentage, recent_logs]
+
+    ApiLog:
+      type: object
+      properties:
+        id:
+          type: string
+        request_type:
+          type: string
+        status:
+          type: string
+        response_time_ms:
+          type: integer
+        created_at:
+          type: string
+      required: [id, request_type, status, response_time_ms, created_at]
+
+    DashboardSummary:
+      type: object
+      properties:
+        total_analyses:
+          type: integer
+        analyses_this_month:
+          type: integer
+        api_usage_percentage:
+          type: number
+        has_api_key:
+          type: boolean
+        latest_analysis:
+          $ref: "#/components/schemas/FaceAnalysis"
+        top_recommended_style:
+          type: string
+      required: [total_analyses, analyses_this_month, api_usage_percentage, has_api_key]

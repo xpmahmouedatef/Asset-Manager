@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "AI Hairstyle Advisor"
+version = "1.0.0"
+id = "artifacts/hair-advisor"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 18665
+
+[services.development]
+run = "pnpm --filter @workspace/hair-advisor run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/hair-advisor", "run", "build" ]
+publicDir = "artifacts/hair-advisor/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "18665"
+BASE_PATH = "/"
