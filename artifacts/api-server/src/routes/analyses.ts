@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { faceAnalyses, hairstyleRecommendations, apiUsageLogs, userSettings, appUsers } from "@workspace/db";
-import { eq, desc, count, and, gte, sql } from "drizzle-orm";
+import { faceAnalyses, hairstyleRecommendations, apiUsageLogs, userSettings, appUsers, hairstyles } from "@workspace/db";
+import { eq, desc, count, and, sql, inArray } from "drizzle-orm";
 import { CreateAnalysisBody } from "@workspace/api-zod";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 
@@ -15,9 +15,9 @@ function requireAuth(req: any, res: any): string | null {
   return req.session.userId;
 }
 
-async function getUserGeminiKey(userId: string): Promise<string | null> {
+async function getUserSettings(userId: string) {
   const [settings] = await db.select().from(userSettings).where(eq(userSettings.userId, userId)).limit(1);
-  return settings?.geminiApiKey ?? null;
+  return settings ?? null;
 }
 
 async function logApiUsage(userId: string, requestType: string, status: string, responseTimeMs: number, errorMessage?: string) {
@@ -83,38 +83,42 @@ router.post("/analyses", async (req, res): Promise<void> => {
     return;
   }
 
-  const apiKey = await getUserGeminiKey(userId);
-  if (!apiKey) {
+  const userSettingsRow = await getUserSettings(userId);
+  if (!userSettingsRow?.geminiApiKey) {
     res.status(400).json({ error: "API_KEY_MISSING", message: "يرجى إضافة مفتاح Gemini API في الإعدادات" });
     return;
   }
 
   const { image_base64 } = parsed.data;
+  const modelName = userSettingsRow.geminiModel || "gemini-1.5-flash";
   const startTime = Date.now();
 
   try {
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+    const genAI = new GoogleGenerativeAI(userSettingsRow.geminiApiKey);
+    const model = genAI.getGenerativeModel({ model: modelName });
 
-    const prompt = `أنت خبير في تحليل ملامح الوجه والشعر. حلل هذه الصورة وأعد النتائج بتنسيق JSON فقط بدون أي نص إضافي:
+    // Determine image MIME type from base64 prefix if available
+    const mimeType = image_base64.startsWith("/9j/") ? "image/jpeg" : "image/png";
+
+    const prompt = `أنت خبير في تحليل ملامح الوجه والشعر. حلل هذه الصورة بدقة وأعد النتائج بتنسيق JSON فقط بدون أي نص إضافي قبله أو بعده:
 {
-  "face_shape": "أحد الخيارات بالإنجليزية: oval, round, square, rectangle, heart, diamond, triangle",
-  "hair_type": "أحد الخيارات بالإنجليزية: straight, wavy, curly, coily",
-  "hair_density": "أحد الخيارات بالإنجليزية: thin, medium, thick",
-  "skin_tone": "أحد الخيارات بالإنجليزية: fair, medium, olive, brown, dark",
+  "face_shape": "أحد هذه الخيارات بالإنجليزية فقط: oval, round, square, rectangle, heart, diamond, triangle",
+  "hair_type": "أحد هذه الخيارات بالإنجليزية فقط: straight, wavy, curly, coily",
+  "hair_density": "أحد هذه الخيارات بالإنجليزية فقط: thin, medium, thick",
+  "skin_tone": "أحد هذه الخيارات بالإنجليزية فقط: fair, medium, olive, brown, dark",
   "confidence_score": 0.85,
-  "analysis_ar": "وصف التحليل باللغة العربية في جملة أو جملتين"
+  "analysis_ar": "وصف تحليلي مفصل باللغة العربية في جملتين أو ثلاث يشرح ملامح الوجه ونوع الشعر وما يناسب هذا الشخص"
 }`;
 
     const result = await model.generateContent([
       prompt,
-      { inlineData: { data: image_base64, mimeType: "image/jpeg" } },
+      { inlineData: { data: image_base64, mimeType } },
     ]);
 
     const responseTime = Date.now() - startTime;
     const text = result.response.text().trim();
     const jsonMatch = text.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) throw new Error("Invalid AI response");
+    if (!jsonMatch) throw new Error("Invalid AI response: " + text.slice(0, 200));
 
     const aiResult = JSON.parse(jsonMatch[0]);
 
@@ -131,23 +135,27 @@ router.post("/analyses", async (req, res): Promise<void> => {
     await logApiUsage(userId, "face_analysis", "success", responseTime);
 
     // Get hairstyle recommendations from AI
-    const recPrompt = `بناءً على تحليل الوجه:
+    const recPrompt = `بناءً على تحليل الوجه التالي:
 - شكل الوجه: ${aiResult.face_shape}
 - نوع الشعر: ${aiResult.hair_type}
 - كثافة الشعر: ${aiResult.hair_density}
+- لون البشرة: ${aiResult.skin_tone}
 
-اقترح 5 قصات شعر مناسبة جداً. أعد JSON فقط:
+اقترح 6 قصات شعر مناسبة ومتنوعة (مختلفة في الطول والأسلوب). أعد JSON فقط بدون أي نص إضافي:
 {
   "recommendations": [
     {
       "name_en": "Bob Cut",
       "name_ar": "قصة بوب",
       "recommendation_type": "best_match",
-      "reason_ar": "سبب التوصية",
-      "suitability_score": 90
+      "reason_ar": "سبب التوصية بالتفصيل - لماذا تناسب هذا الشخص تحديداً",
+      "suitability_score": 92,
+      "tips_ar": "نصيحة للعناية بهذه القصة"
     }
   ]
-}`;
+}
+
+أنواع التوصية المتاحة: best_match, good_match, alternative`;
 
     const recResult = await model.generateContent(recPrompt);
     const recText = recResult.response.text().trim();
@@ -159,16 +167,42 @@ router.post("/analyses", async (req, res): Promise<void> => {
       const recs = recData.recommendations || [];
 
       if (recs.length > 0) {
+        // Try to match recommendations to hairstyles catalog for images
+        const allHairstyles = await db.select().from(hairstyles).where(
+          inArray(hairstyles.suitableFaceShapes, [aiResult.face_shape])
+        ).limit(20);
+
+        const hairstyleMap = new Map<string, string>();
+        for (const h of allHairstyles) {
+          if (h.name) hairstyleMap.set(h.name.toLowerCase(), h.imageUrl);
+          if (h.nameAr) hairstyleMap.set(h.nameAr, h.imageUrl);
+        }
+
+        // Also get all hairstyles for fallback matching
+        const allStyles = await db.select().from(hairstyles).limit(50);
+        const nameToImage = new Map<string, string>();
+        for (const h of allStyles) {
+          if (h.name) nameToImage.set(h.name.toLowerCase(), h.imageUrl);
+          if (h.nameAr) nameToImage.set(h.nameAr, h.imageUrl);
+        }
+
         const insertedRecs = await db.insert(hairstyleRecommendations).values(
-          recs.map((r: any) => ({
-            analysisId: analysis.id,
-            userId,
-            hairstyleName: r.name_en,
-            hairstyleNameAr: r.name_ar,
-            recommendationType: r.recommendation_type || "best_match",
-            aiReasonAr: r.reason_ar,
-            suitabilityScore: r.suitability_score,
-          }))
+          recs.map((r: any) => {
+            const imageUrl = hairstyleMap.get(r.name_en?.toLowerCase()) 
+              || nameToImage.get(r.name_en?.toLowerCase())
+              || nameToImage.get(r.name_ar)
+              || null;
+            return {
+              analysisId: analysis.id,
+              userId,
+              hairstyleName: r.name_en,
+              hairstyleNameAr: r.name_ar,
+              recommendationType: r.recommendation_type || "best_match",
+              aiReasonAr: r.reason_ar + (r.tips_ar ? `\n\nنصيحة: ${r.tips_ar}` : ""),
+              suitabilityScore: r.suitability_score,
+              hairstyleImageUrl: imageUrl,
+            };
+          })
         ).returning();
 
         recommendations = insertedRecs.map(r => ({
@@ -178,7 +212,7 @@ router.post("/analyses", async (req, res): Promise<void> => {
           recommendation_type: r.recommendationType,
           ai_reason_ar: r.aiReasonAr,
           suitability_score: r.suitabilityScore,
-          image_url: null,
+          image_url: r.hairstyleImageUrl,
         }));
       }
     }
@@ -202,7 +236,15 @@ router.post("/analyses", async (req, res): Promise<void> => {
     const responseTime = Date.now() - startTime;
     await logApiUsage(userId, "face_analysis", "failed", responseTime, err.message);
     req.log.error({ err }, "createAnalysis error");
-    res.status(500).json({ error: "ANALYSIS_FAILED", message: "فشل تحليل الصورة. تأكد من وجود وجه واضح في الصورة" });
+
+    const msg = err?.message || "";
+    if (msg.includes("API_KEY_INVALID") || msg.includes("API key")) {
+      res.status(400).json({ error: "API_KEY_INVALID", message: "مفتاح API غير صالح. يرجى تحديثه من صفحة الإعدادات" });
+    } else if (msg.includes("quota") || msg.includes("RESOURCE_EXHAUSTED")) {
+      res.status(429).json({ error: "QUOTA_EXCEEDED", message: "تم تجاوز حصة الاستخدام اليومية لـ Gemini API" });
+    } else {
+      res.status(500).json({ error: "ANALYSIS_FAILED", message: "فشل تحليل الصورة. تأكد من وجود وجه واضح وإضاءة جيدة في الصورة" });
+    }
   }
 });
 

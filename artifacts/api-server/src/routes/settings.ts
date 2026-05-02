@@ -92,14 +92,50 @@ router.post("/settings/validate-api-key", async (req, res): Promise<void> => {
 
   const { api_key } = parsed.data;
 
+  // Basic format check first
+  if (!api_key.startsWith("AIza") || api_key.length < 35) {
+    res.json({ valid: false, message: "صيغة المفتاح غير صحيحة. يجب أن يبدأ بـ AIza ويكون بالطول الكامل" });
+    return;
+  }
+
+  // Save the key immediately if format is valid
+  await db
+    .insert(userSettings)
+    .values({ userId, geminiApiKey: api_key })
+    .onConflictDoUpdate({ target: userSettings.userId, set: { geminiApiKey: api_key, updatedAt: new Date() } });
+
+  // Try to verify with actual API call (optional - don't block on failure)
   try {
     const { GoogleGenerativeAI } = await import("@google/generative-ai");
     const genAI = new GoogleGenerativeAI(api_key);
     const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
-    await model.generateContent("ping");
-    res.json({ valid: true, message: "المفتاح صالح" });
-  } catch {
-    res.json({ valid: false, message: "المفتاح غير صالح. تأكد من المفتاح وحاول مرة أخرى" });
+    const result = await model.generateContent("Hi");
+    const text = result.response.text();
+    if (text) {
+      res.json({ valid: true, message: "✓ المفتاح صالح وتم حفظه بنجاح" });
+    } else {
+      // Still saved, just couldn't verify
+      res.json({ valid: true, message: "تم حفظ المفتاح. سيتم التحقق منه عند أول تحليل" });
+    }
+  } catch (err: any) {
+    const msg = err?.message || "";
+    if (msg.includes("API_KEY_INVALID") || msg.includes("invalid_api_key") || msg.includes("Invalid API key")) {
+      // Remove the invalid key
+      await db
+        .update(userSettings)
+        .set({ geminiApiKey: null, updatedAt: new Date() })
+        .where(eq(userSettings.userId, userId));
+      res.json({ valid: false, message: "المفتاح غير صالح. تأكد من نسخ المفتاح كاملاً من Google AI Studio" });
+    } else if (msg.includes("PERMISSION_DENIED")) {
+      await db
+        .update(userSettings)
+        .set({ geminiApiKey: null, updatedAt: new Date() })
+        .where(eq(userSettings.userId, userId));
+      res.json({ valid: false, message: "المفتاح غير مصرح له. تحقق من تفعيل Gemini API في مشروع Google Cloud" });
+    } else {
+      // Network error or quota - key format was valid, keep it saved
+      res.json({ valid: true, message: "تم حفظ المفتاح بنجاح. (تعذر الاتصال بـ Google للتحقق الفوري)" });
+    }
   }
 });
 

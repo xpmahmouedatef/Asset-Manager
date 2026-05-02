@@ -1,11 +1,28 @@
 import React from "react";
 import { useListAnalyses, getListAnalysesQueryKey } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { format } from "date-fns";
 import { ar } from "date-fns/locale";
-import { Calendar, ChevronLeft } from "lucide-react";
+import { Calendar, Sparkles } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from "wouter";
+import { Button } from "@/components/ui/button";
+import { Camera } from "lucide-react";
+
+const faceShapeAr: Record<string, string> = {
+  oval: "بيضاوي", round: "مستدير", square: "مربع",
+  rectangle: "مستطيل", heart: "قلبي", diamond: "معيني", triangle: "مثلثي",
+};
+const hairTypeAr: Record<string, string> = {
+  straight: "مستقيم", wavy: "متموج", curly: "مجعد", coily: "حلزوني",
+};
+const hairDensityAr: Record<string, string> = {
+  thin: "خفيف", medium: "متوسط", thick: "كثيف",
+};
+const skinToneAr: Record<string, string> = {
+  fair: "فاتح", medium: "متوسط", olive: "زيتوني", brown: "بني", dark: "داكن",
+};
 
 export default function History() {
   const { data, isLoading } = useListAnalyses({ limit: 20 }, {
@@ -15,10 +32,10 @@ export default function History() {
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <h1 className="text-3xl font-bold">السجل السابقة</h1>
+        <h1 className="text-3xl font-bold">السجل</h1>
         <div className="grid gap-4">
           {[1, 2, 3].map(i => (
-            <Skeleton key={i} className="h-32 w-full rounded-xl" />
+            <Skeleton key={i} className="h-36 w-full rounded-xl" />
           ))}
         </div>
       </div>
@@ -30,57 +47,80 @@ export default function History() {
   return (
     <div className="space-y-8 animate-in fade-in">
       <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold">السجل</h1>
-        <div className="text-sm text-muted-foreground bg-muted/30 px-3 py-1 rounded-full">
-          {data?.total || 0} تحليل
+        <div>
+          <h1 className="text-3xl font-bold">سجل التحليلات</h1>
+          <p className="text-muted-foreground text-sm mt-1">جميع تحليلاتك السابقة</p>
+        </div>
+        <div className="text-sm text-muted-foreground bg-muted/30 border border-border/50 px-3 py-1.5 rounded-full">
+          {data?.total || 0} تحليل إجمالي
         </div>
       </div>
 
       {analyses.length === 0 ? (
-        <div className="text-center py-20 border-2 border-dashed border-border/50 rounded-xl bg-card/20">
-          <p className="text-muted-foreground mb-4">لم تقم بأي تحليل بعد</p>
-          <Link href="/analyze" className="text-primary hover:underline font-medium">
-            ابدأ تحليلك الأول الآن
+        <Card className="border-dashed border-2 border-border/50 bg-card/20 p-16 text-center">
+          <Sparkles className="w-12 h-12 text-primary/40 mx-auto mb-4" />
+          <h3 className="text-xl font-bold mb-2">لا توجد تحليلات بعد</h3>
+          <p className="text-muted-foreground mb-6">ابدأ بتحليل صورتك للحصول على توصيات مخصصة</p>
+          <Link href="/analyze">
+            <Button className="gap-2">
+              <Camera size={18} />
+              ابدأ التحليل
+            </Button>
           </Link>
-        </div>
+        </Card>
       ) : (
         <div className="grid gap-4">
           {analyses.map((analysis) => (
-            <Card key={analysis.id} className="overflow-hidden border-border/50 hover:border-primary/30 transition-colors bg-card/40 backdrop-blur-sm group">
+            <Card
+              key={analysis.id}
+              className="overflow-hidden border-border/50 hover:border-primary/30 transition-colors bg-card/40 backdrop-blur-sm group"
+            >
               <CardContent className="p-0 flex flex-col sm:flex-row">
-                <div className="w-full sm:w-32 aspect-square sm:aspect-auto sm:h-auto relative bg-muted/20">
-                  <img 
-                    src={analysis.original_image_url} 
-                    alt="Analysis" 
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div className="p-5 flex-1 flex flex-col justify-between">
+                {analysis.original_image_url ? (
+                  <div className="w-full sm:w-36 h-32 sm:h-auto relative bg-muted/20 flex-shrink-0">
+                    <img
+                      src={analysis.original_image_url}
+                      alt="تحليل"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                ) : (
+                  <div className="w-full sm:w-36 h-32 sm:h-auto bg-primary/5 flex items-center justify-center flex-shrink-0">
+                    <Sparkles className="w-8 h-8 text-primary/30" />
+                  </div>
+                )}
+                <div className="p-5 flex-1 flex flex-col justify-between gap-3">
                   <div>
-                    <div className="flex items-center text-xs text-muted-foreground mb-2">
+                    <div className="flex items-center text-xs text-muted-foreground mb-3">
                       <Calendar className="w-3 h-3 ml-1" />
-                      {format(new Date(analysis.created_at), 'dd MMMM yyyy', { locale: ar })}
+                      {format(new Date(analysis.created_at ?? Date.now()), "dd MMMM yyyy - HH:mm", { locale: ar })}
                     </div>
-                    <div className="flex flex-wrap gap-2 mt-3">
-                      <span className="bg-primary/10 text-primary px-2.5 py-1 rounded text-xs font-medium border border-primary/20">
-                        {analysis.face_shape}
-                      </span>
-                      <span className="bg-secondary/20 text-secondary-foreground px-2.5 py-1 rounded text-xs font-medium border border-secondary/30">
-                        {analysis.hair_type}
-                      </span>
-                      <span className="bg-muted px-2.5 py-1 rounded text-xs font-medium">
-                        {analysis.skin_tone}
-                      </span>
+                    <div className="flex flex-wrap gap-2">
+                      <Badge className="bg-primary/15 text-primary border-primary/25 text-xs">
+                        شكل الوجه: {faceShapeAr[analysis.face_shape ?? ""] || analysis.face_shape}
+                      </Badge>
+                      <Badge variant="outline" className="text-xs">
+                        الشعر: {hairTypeAr[analysis.hair_type ?? ""] || analysis.hair_type}
+                      </Badge>
+                      <Badge variant="outline" className="text-xs">
+                        الكثافة: {hairDensityAr[analysis.hair_density ?? ""] || analysis.hair_density}
+                      </Badge>
+                      <Badge variant="outline" className="text-xs">
+                        البشرة: {skinToneAr[analysis.skin_tone ?? ""] || analysis.skin_tone}
+                      </Badge>
+                      {analysis.confidence_score && (
+                        <Badge className="bg-emerald-500/10 text-emerald-400 border-emerald-500/20 text-xs">
+                          دقة: {Math.round((analysis.confidence_score as number) * 100)}%
+                        </Badge>
+                      )}
                     </div>
                   </div>
-                  
-                  {/* Full details wouldn't fit here easily without dedicated page, but we can make it look interactive */}
-                  <div className="mt-4 flex justify-end">
-                    <div className="text-sm text-primary flex items-center group-hover:translate-x-1 transition-transform">
-                      <span>عرض التفاصيل</span>
-                      <ChevronLeft className="w-4 h-4 mr-1" />
-                    </div>
-                  </div>
+
+                  {analysis.analysis_ar && (
+                    <p className="text-sm text-muted-foreground leading-relaxed line-clamp-2">
+                      {analysis.analysis_ar}
+                    </p>
+                  )}
                 </div>
               </CardContent>
             </Card>
