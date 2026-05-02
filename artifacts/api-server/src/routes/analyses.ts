@@ -90,7 +90,7 @@ router.post("/analyses", async (req, res): Promise<void> => {
   }
 
   const { image_base64 } = parsed.data;
-  const modelName = userSettingsRow.geminiModel || "gemini-1.5-flash";
+  const modelName = userSettingsRow.geminiModel || "gemini-2.0-flash";
   const startTime = Date.now();
 
   try {

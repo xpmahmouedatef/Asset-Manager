@@ -43,7 +43,7 @@ export default function Settings() {
   const prefsForm = useForm<z.infer<typeof prefsSchema>>({
     resolver: zodResolver(prefsSchema),
     defaultValues: { 
-      gemini_model: "gemini-1.5-pro", 
+      gemini_model: "gemini-2.0-flash", 
       theme: "dark",
       email_notifications: false
     },
@@ -220,8 +220,9 @@ export default function Settings() {
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
+                        <SelectItem value="gemini-2.0-flash">Gemini 2.0 Flash (الأحدث والأسرع)</SelectItem>
+                        <SelectItem value="gemini-2.0-flash-lite">Gemini 2.0 Flash Lite (اقتصادي)</SelectItem>
                         <SelectItem value="gemini-1.5-pro">Gemini 1.5 Pro (أفضل جودة)</SelectItem>
-                        <SelectItem value="gemini-1.5-flash">Gemini 1.5 Flash (أسرع)</SelectItem>
                       </SelectContent>
                     </Select>
                     <FormDescription>

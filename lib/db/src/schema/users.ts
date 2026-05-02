@@ -21,7 +21,7 @@ export const userSettings = pgTable("user_settings", {
   id: uuid("id").defaultRandom().primaryKey(),
   userId: uuid("user_id").references(() => appUsers.id, { onDelete: "cascade" }).unique().notNull(),
   geminiApiKey: text("gemini_api_key"),
-  geminiModel: varchar("gemini_model", { length: 50 }).default("gemini-1.5-flash"),
+  geminiModel: varchar("gemini_model", { length: 50 }).default("gemini-2.0-flash"),
   theme: varchar("theme", { length: 20 }).default("dark"),
   resultsPerPage: integer("results_per_page").default(12),
   emailNotifications: boolean("email_notifications").default(true),

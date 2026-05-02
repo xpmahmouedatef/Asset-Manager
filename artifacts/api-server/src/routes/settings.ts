@@ -108,7 +108,7 @@ router.post("/settings/validate-api-key", async (req, res): Promise<void> => {
   try {
     const { GoogleGenerativeAI } = await import("@google/generative-ai");
     const genAI = new GoogleGenerativeAI(api_key);
-    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+    const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash" });
     const result = await model.generateContent("Hi");
     const text = result.response.text();
     if (text) {
