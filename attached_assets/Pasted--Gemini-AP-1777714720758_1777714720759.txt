@@ -1,0 +1,1021 @@
+ممتاز! فهمت المتطلب الجديد تماماً. كل مستخدم سيكون لديه حسابه الخاص مع إمكانية إدخال مفتاح Gemini API الخاص به. هذا يعني أن النظام لن يعتمد على مفتاح API واحد للجميع، بل كل مستخدم سيستخدم مفتاحه الشخصي.
+
+هذا يعطينا:
+- **خصوصية أعلى** لكل مستخدم
+- **تحكم في التكاليف** (كل مستخدم يدفع لـ Google مباشرة)
+- **نظام اشتراكات مرن** (يمكن للمستخدم استخدام حسابه المجاني أو المدفوع من Google)
+
+---
+
+# 🎯 البرومبت الكامل والمعدل النهائي
+
+```
+🎯 **مهمة: بناء منصة AI Hairstyle Advisor متكاملة مع نظام API شخصي لكل مستخدم**
+
+أريد بناء تطبيق ويب كامل على Replit مع المميزات التالية:
+- كل مستخدم لديه حسابه الخاص مع مفتاح Gemini API شخصي
+- دمج كامل مع Supabase للتخزين وقاعدة البيانات
+- إمكانية التشغيل المحلي والنشر على الإنترنت
+- جاهز للرفع على GitHub
+
+---
+
+## 📦 **أولاً: هيكل قاعدة البيانات في Supabase**
+
+### 1. **جدول المستخدمين (users):**
+```sql
+CREATE TABLE users (
+  id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+  email VARCHAR(255) UNIQUE NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  full_name VARCHAR(255),
+  avatar_url TEXT,
+  
+  -- 🔑 حقل مفتاح API الشخصي للمستخدم
+  gemini_api_key TEXT,
+  -- 📊 تتبع استخدام API الخاص بالمستخدم
+  api_usage_count INTEGER DEFAULT 0,
+  api_usage_limit INTEGER DEFAULT 100, -- الحد المسموح به شهرياً
+  api_usage_reset_date DATE,
+  
+  -- 💳 حالة الاشتراك
+  subscription_type VARCHAR(50) DEFAULT 'free', -- free, pro, enterprise
+  subscription_expires_at DATE,
+  
+  -- ⚙️ تفضيلات المستخدم
+  preferred_language VARCHAR(10) DEFAULT 'ar',
+  notification_enabled BOOLEAN DEFAULT true,
+  
+  created_at TIMESTAMP DEFAULT NOW(),
+  updated_at TIMESTAMP DEFAULT NOW(),
+  last_login_at TIMESTAMP
+);
+```
+
+### 2. **جدول سجل استخدام API (api_usage_logs):**
+```sql
+CREATE TABLE api_usage_logs (
+  id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+  user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+  
+  -- 📋 تفاصيل الاستخدام
+  api_type VARCHAR(50), -- gemini_vision, gemini_text, try_on
+  request_type VARCHAR(100), -- face_analysis, hairstyle_recommendation, virtual_tryon
+  tokens_used INTEGER DEFAULT 0,
+  
+  -- ✅ حالة الطلب
+  status VARCHAR(20), -- success, failed, rate_limited
+  error_message TEXT,
+  
+  -- ⏱️ وقت الاستجابة
+  response_time_ms INTEGER,
+  
+  created_at TIMESTAMP DEFAULT NOW()
+);
+```
+
+### 3. **جدول تحليلات الوجه (face_analyses):**
+```sql
+CREATE TABLE face_analyses (
+  id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+  user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+  
+  -- 📸 الصورة الأصلية
+  original_image_url TEXT NOT NULL,
+  
+  -- 🔍 نتائج التحليل
+  face_shape VARCHAR(50), -- oval, round, square, rectangle, heart, diamond, triangle
+  hair_type VARCHAR(50), -- straight, wavy, curly, coily
+  hair_density VARCHAR(50), -- thin, medium, thick
+  skin_tone VARCHAR(50),
+  
+  -- 📊 دقة التحليل
+  confidence_score FLOAT,
+  
+  -- 🔗 مرجع للـ API Log
+  api_log_id UUID REFERENCES api_usage_logs(id),
+  
+  created_at TIMESTAMP DEFAULT NOW()
+);
+```
+
+### 4. **جدول قصات الشعر (hairstyles):**
+```sql
+CREATE TABLE hairstyles (
+  id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  name_ar VARCHAR(255), -- الاسم بالعربي
+  description TEXT,
+  description_ar TEXT, -- الوصف بالعربي
+  image_url TEXT NOT NULL,
+  category VARCHAR(100), -- short, medium, long, very_long
+  gender VARCHAR(20), -- male, female, unisex
+  
+  -- 🎯 قواعد التوصية
+  suitable_face_shapes TEXT[], -- ['oval', 'square']
+  suitable_hair_types TEXT[], -- ['straight', 'wavy']
+  avoid_for TEXT[], -- ['round', 'heart']
+  
+  -- 📈 إحصائيات
+  popularity_score INTEGER DEFAULT 0,
+  times_recommended INTEGER DEFAULT 0,
+  times_tried INTEGER DEFAULT 0,
+  
+  is_active BOOLEAN DEFAULT true,
+  created_at TIMESTAMP DEFAULT NOW(),
+  updated_at TIMESTAMP DEFAULT NOW()
+);
+```
+
+### 5. **جدول توصيات القصات (hairstyle_recommendations):**
+```sql
+CREATE TABLE hairstyle_recommendations (
+  id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+  analysis_id UUID REFERENCES face_analyses(id) ON DELETE CASCADE,
+  user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+  hairstyle_id UUID REFERENCES hairstyles(id) ON DELETE CASCADE,
+  
+  -- 🏷️ نوع التوصية
+  recommendation_type VARCHAR(50), -- best_match, alternative, avoid
+  
+  -- 🤖 سبب التوصية من AI
+  ai_reason TEXT,
+  ai_reason_ar TEXT, -- بالعربي
+  
+  -- ⭐ تقييم المستخدم للتوصية
+  user_rating INTEGER, -- 1-5
+  
+  created_at TIMESTAMP DEFAULT NOW()
+);
+```
+
+### 6. **جدول تجربة القصات (try_on_results):**
+```sql
+CREATE TABLE try_on_results (
+  id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+  user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+  analysis_id UUID REFERENCES face_analyses(id) ON DELETE CASCADE,
+  hairstyle_id UUID REFERENCES hairstyles(id) ON DELETE CASCADE,
+  
+  -- 🖼️ صورة النتيجة
+  result_image_url TEXT NOT NULL,
+  
+  -- 🔗 مرجع للـ API Log
+  api_log_id UUID REFERENCES api_usage_logs(id),
+  
+  created_at TIMESTAMP DEFAULT NOW()
+);
+```
+
+### 7. **جدول إعدادات المستخدم الشخصية (user_settings):**
+```sql
+CREATE TABLE user_settings (
+  id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+  user_id UUID REFERENCES users(id) ON DELETE CASCADE UNIQUE,
+  
+  -- ⚙️ إعدادات API الشخصية
+  gemini_api_key TEXT, -- مفتاح API المدخل من المستخدم
+  gemini_model VARCHAR(50) DEFAULT 'gemini-1.5-flash', -- النموذج المفضل
+  
+  -- 🎨 تفضيلات التطبيق
+  theme VARCHAR(20) DEFAULT 'dark', -- light, dark
+  results_per_page INTEGER DEFAULT 12,
+  
+  -- 🔔 إعدادات الإشعارات
+  email_notifications BOOLEAN DEFAULT true,
+  
+  created_at TIMESTAMP DEFAULT NOW(),
+  updated_at TIMESTAMP DEFAULT NOW()
+);
+```
+
+---
+
+## 🗄️ **ثانياً: سياسات الأمان (RLS) المعدلة:**
+
+```sql
+-- تفعيل RLS على جميع الجداول
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE api_usage_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE face_analyses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE try_on_results ENABLE ROW LEVEL SECURITY;
+ALTER TABLE user_settings ENABLE ROW LEVEL SECURITY;
+
+-- 👤 سياسة: المستخدم يرى بياناته فقط
+CREATE POLICY "Users can view own data" ON users
+  FOR SELECT USING (auth.uid() = id);
+
+CREATE POLICY "Users can update own data" ON users
+  FOR UPDATE USING (auth.uid() = id);
+
+-- 🔑 سياسة: المستخدم يرى سجل API الخاص به فقط
+CREATE POLICY "Users can view own API logs" ON api_usage_logs
+  FOR SELECT USING (auth.uid() = user_id);
+
+-- 📸 سياسة: المستخدم يرى تحليلاته فقط
+CREATE POLICY "Users can view own analyses" ON face_analyses
+  FOR SELECT USING (auth.uid() = user_id);
+
+CREATE POLICY "Users can create own analyses" ON face_analyses
+  FOR INSERT WITH CHECK (auth.uid() = user_id);
+
+-- 🖼️ سياسة: المستخدم يرى تجارب القصات الخاصة به فقط
+CREATE POLICY "Users can view own try-ons" ON try_on_results
+  FOR SELECT USING (auth.uid() = user_id);
+
+-- ⚙️ سياسة: المستخدم يرى ويعدل إعداداته فقط
+CREATE POLICY "Users can manage own settings" ON user_settings
+  FOR ALL USING (auth.uid() = user_id);
+```
+
+---
+
+## 🗂️ **ثالثاً: مجلدات التخزين في Supabase:**
+
+```sql
+-- إنشاء Buckets للتخزين
+-- 1. user-uploads (خاص لكل مستخدم)
+--    المسار: /{user_id}/original/{timestamp}-{filename}.jpg
+-- 2. analysis-results (خاص لكل مستخدم)
+--    المسار: /{user_id}/analysis/{analysis_id}.jpg
+-- 3. try-on-results (خاص لكل مستخدم)
+--    المسار: /{user_id}/tryon/{tryon_id}.jpg
+-- 4. hairstyles (عام للجميع)
+--    المسار: /public/{category}/{hairstyle_id}.jpg
+```
+
+---
+
+## 🤖 **رابعاً: تكامل Gemini API مع نظام المفاتيح الشخصية:**
+
+### **ملف إعدادات المستخدم للـ API:**
+```javascript
+// services/gemini/userGeminiService.js
+import { GoogleGenerativeAI } from '@google/generative-ai';
+import { supabase } from '../../lib/supabaseClient';
+
+class UserGeminiService {
+  constructor(userId) {
+    this.userId = userId;
+    this.genAI = null;
+    this.model = null;
+  }
+
+  // 🔑 تهيئة الخدمة بمفتاح API الخاص بالمستخدم
+  async initialize() {
+    // جلب مفتاح API من إعدادات المستخدم في Supabase
+    const { data: settings, error } = await supabase
+      .from('user_settings')
+      .select('gemini_api_key, gemini_model')
+      .eq('user_id', this.userId)
+      .single();
+
+    if (error || !settings?.gemini_api_key) {
+      throw new Error('يرجى إضافة مفتاح Gemini API الخاص بك في الإعدادات');
+    }
+
+    // تهيئة Google Generative AI بمفتاح المستخدم
+    this.genAI = new GoogleGenerativeAI(settings.gemini_api_key);
+    this.model = this.genAI.getGenerativeModel({ 
+      model: settings.gemini_model || "gemini-1.5-flash" 
+    });
+
+    return true;
+  }
+
+  // 🔍 تحليل الوجه باستخدام مفتاح المستخدم
+  async analyzeFace(imageBase64) {
+    await this.initialize();
+
+    const prompt = `
+    أنت خبير في تحليل ملامح الوجه والشعر. حلل هذه الصورة وأعد النتائج بالتنسيق التالي JSON فقط:
+    {
+      "face_shape": "أحد الخيارات: oval, round, square, rectangle, heart, diamond, triangle",
+      "hair_type": "أحد الخيارات: straight, wavy, curly, coily",
+      "hair_density": "أحد الخيارات: thin, medium, thick",
+      "skin_tone": "أحد الخيارات: fair, medium, olive, brown, dark",
+      "confidence_score": "نسبة مئوية من 0 إلى 1",
+      "analysis_ar": "وصف التحليل باللغة العربية"
+    }`;
+
+    const startTime = Date.now();
+    
+    try {
+      const result = await this.model.generateContent([
+        prompt,
+        { 
+          inlineData: { 
+            data: imageBase64, 
+            mimeType: "image/jpeg" 
+          } 
+        }
+      ]);
+
+      const responseTime = Date.now() - startTime;
+      
+      // تسجيل استخدام API
+      await this.logApiUsage('face_analysis', responseTime, 'success');
+
+      return JSON.parse(result.response.text());
+    } catch (error) {
+      await this.logApiUsage('face_analysis', Date.now() - startTime, 'failed', error.message);
+      throw error;
+    }
+  }
+
+  // 💇 اقتراح قصات الشعر
+  async recommendHairstyles(faceAnalysis) {
+    await this.initialize();
+
+    const prompt = `
+    بناءً على تحليل الوجه التالي:
+    - شكل الوجه: ${faceAnalysis.face_shape}
+    - نوع الشعر: ${faceAnalysis.hair_type}
+    - كثافة الشعر: ${faceAnalysis.hair_density}
+    - لون البشرة: ${faceAnalysis.skin_tone}
+
+    اقترح 5 قصات شعر مناسبة جداً، وقصتين غير مناسبتين.
+    أعد النتيجة بتنسيق JSON التالي:
+    {
+      "best_matches": [
+        {
+          "name_en": "اسم القصة بالإنجليزية",
+          "name_ar": "اسم القصة بالعربية",
+          "reason_ar": "سبب التوصية بالعربية",
+          "suitability_score": 0-100
+        }
+      ],
+      "avoid": [
+        {
+          "name_en": "اسم القصة بالإنجليزية",
+          "name_ar": "اسم القصة بالعربية", 
+          "reason_ar": "سبب عدم التوصية بالعربية"
+        }
+      ]
+    }`;
+
+    const startTime = Date.now();
+    
+    try {
+      const result = await this.model.generateContent(prompt);
+      await this.logApiUsage('hairstyle_recommendation', Date.now() - startTime, 'success');
+      return JSON.parse(result.response.text());
+    } catch (error) {
+      await this.logApiUsage('hairstyle_recommendation', Date.now() - startTime, 'failed', error.message);
+      throw error;
+    }
+  }
+
+  // 🎨 تجربة افتراضية للقصة
+  async virtualTryOn(userImageBase64, hairstyleImageBase64) {
+    await this.initialize();
+
+    const prompt = `
+    قم بتركيب قصة الشعر من الصورة الثانية على رأس الشخص في الصورة الأولى.
+    المتطلبات:
+    - حافظ على ملامح الوجه والتعابير طبيعية
+    - اجعل النتيجة واقعية واحترافية
+    - تأكد من تناسب حجم القصة مع شكل الرأس
+    - حافظ على لون الشعر الطبيعي إذا كان مناسباً
+    `;
+
+    const startTime = Date.now();
+    
+    try {
+      const result = await this.model.generateContent([
+        prompt,
+        { inlineData: { data: userImageBase64, mimeType: "image/jpeg" } },
+        { inlineData: { data: hairstyleImageBase64, mimeType: "image/jpeg" } }
+      ]);
+
+      await this.logApiUsage('virtual_tryon', Date.now() - startTime, 'success');
+      return result.response;
+    } catch (error) {
+      await this.logApiUsage('virtual_tryon', Date.now() - startTime, 'failed', error.message);
+      throw error;
+    }
+  }
+
+  // 📊 تسجيل استخدام API
+  async logApiUsage(requestType, responseTime, status, errorMessage = null) {
+    try {
+      await supabase.from('api_usage_logs').insert({
+        user_id: this.userId,
+        api_type: 'gemini',
+        request_type: requestType,
+        status: status,
+        error_message: errorMessage,
+        response_time_ms: responseTime
+      });
+
+      // تحديث عداد الاستخدام
+      await supabase.rpc('increment_api_usage', {
+        user_id: this.userId
+      });
+    } catch (error) {
+      console.error('Failed to log API usage:', error);
+    }
+  }
+
+  // ✅ التحقق من صلاحية مفتاح API
+  async validateApiKey(apiKey) {
+    try {
+      const tempGenAI = new GoogleGenerativeAI(apiKey);
+      const tempModel = tempGenAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+      await tempModel.generateContent("Test connection");
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+}
+
+export default UserGeminiService;
+```
+
+---
+
+## 🎨 **خامساً: واجهة المستخدم الكاملة:**
+
+### **1. صفحة إدخال مفتاح API الشخصي:**
+```javascript
+// components/Auth/ApiKeySetup.jsx
+import React, { useState } from 'react';
+import { supabase } from '../../lib/supabaseClient';
+import { UserGeminiService } from '../../services/gemini/userGeminiService';
+
+const ApiKeySetup = ({ userId }) => {
+  const [apiKey, setApiKey] = useState('');
+  const [isValidating, setIsValidating] = useState(false);
+  const [status, setStatus] = useState(null);
+
+  const handleSaveApiKey = async () => {
+    setIsValidating(true);
+    
+    // التحقق من صحة المفتاح
+    const geminiService = new UserGeminiService(userId);
+    const isValid = await geminiService.validateApiKey(apiKey);
+
+    if (isValid) {
+      // حفظ المفتاح في إعدادات المستخدم
+      const { error } = await supabase
+        .from('user_settings')
+        .upsert({
+          user_id: userId,
+          gemini_api_key: apiKey
+        });
+
+      if (error) {
+        setStatus({ type: 'error', message: 'فشل حفظ المفتاح' });
+      } else {
+        setStatus({ 
+          type: 'success', 
+          message: '✅ تم التحقق من المفتاح وحفظه بنجاح' 
+        });
+      }
+    } else {
+      setStatus({ 
+        type: 'error', 
+        message: '❌ المفتاح غير صالح. تأكد من المفتاح وحاول مرة أخرى' 
+      });
+    }
+    
+    setIsValidating(false);
+  };
+
+  return (
+    <div className="api-setup-container">
+      <h2>🔑 إعداد Gemini API</h2>
+      <p>أدخل مفتاح API الخاص بك من Google Gemini</p>
+      <a href="https://makersuite.google.com/app/apikey" target="_blank">
+        احصل على مفتاح API من هنا
+      </a>
+      
+      <div className="input-group">
+        <input
+          type="password"
+          value={apiKey}
+          onChange={(e) => setApiKey(e.target.value)}
+          placeholder="AIzaSy..."
+        />
+        <button 
+          onClick={handleSaveApiKey}
+          disabled={isValidating || !apiKey}
+        >
+          {isValidating ? 'جاري التحقق...' : 'حفظ وتحقق'}
+        </button>
+      </div>
+
+      {status && (
+        <div className={`status ${status.type}`}>
+          {status.message}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default ApiKeySetup;
+```
+
+### **2. لوحة تحكم المستخدم الرئيسية:**
+```javascript
+// components/Dashboard/UserDashboard.jsx
+import React, { useState, useEffect } from 'react';
+import { supabase } from '../../lib/supabaseClient';
+import ApiKeySetup from '../Auth/ApiKeySetup';
+import CameraCapture from '../Camera/CameraCapture';
+import ImageUploader from '../Camera/ImageUploader';
+import FaceAnalysis from '../Analysis/FaceAnalysis';
+import HairstyleRecommendations from '../Analysis/HairstyleRecommendations';
+import TryOnViewer from '../Analysis/TryOnViewer';
+import AnalysisHistory from '../Profile/AnalysisHistory';
+import ApiUsageStats from '../Profile/ApiUsageStats';
+
+const UserDashboard = ({ user }) => {
+  const [currentStep, setCurrentStep] = useState('upload'); // upload, analysis, results, tryon
+  const [userImage, setUserImage] = useState(null);
+  const [analysisResult, setAnalysisResult] = useState(null);
+  const [recommendations, setRecommendations] = useState(null);
+  const [selectedHairstyle, setSelectedHairstyle] = useState(null);
+  const [tryOnResult, setTryOnResult] = useState(null);
+  const [hasApiKey, setHasApiKey] = useState(false);
+
+  // التحقق من وجود مفتاح API
+  useEffect(() => {
+    checkApiKey();
+  }, [user.id]);
+
+  const checkApiKey = async () => {
+    const { data } = await supabase
+      .from('user_settings')
+      .select('gemini_api_key')
+      .eq('user_id', user.id)
+      .single();
+    
+    setHasApiKey(!!data?.gemini_api_key);
+  };
+
+  // إذا لم يكن لديه مفتاح API، اعرض صفحة الإعدادات
+  if (!hasApiKey) {
+    return <ApiKeySetup userId={user.id} />;
+  }
+
+  return (
+    <div className="dashboard-container">
+      {/* الشريط الجانبي */}
+      <aside className="sidebar">
+        <div className="user-info">
+          <img src={user.avatar_url} alt="Profile" />
+          <h3>{user.full_name}</h3>
+          <span className="subscription-badge">{user.subscription_type}</span>
+        </div>
+
+        <nav className="dashboard-nav">
+          <button onClick={() => setCurrentStep('upload')}>📸 تحليل جديد</button>
+          <button onClick={() => setCurrentStep('history')}>📋 السجل</button>
+          <button onClick={() => setCurrentStep('settings')}>⚙️ الإعدادات</button>
+        </nav>
+
+        <ApiUsageStats userId={user.id} />
+      </aside>
+
+      {/* المحتوى الرئيسي */}
+      <main className="main-content">
+        {currentStep === 'upload' && (
+          <div className="upload-section">
+            <h2>📸 ارفع صورتك أو التقط صورة</h2>
+            <div className="upload-options">
+              <CameraCapture onCapture={handleImageCapture} />
+              <ImageUploader onUpload={handleImageCapture} />
+            </div>
+          </div>
+        )}
+
+        {currentStep === 'analysis' && (
+          <FaceAnalysis 
+            image={userImage}
+            userId={user.id}
+            onComplete={handleAnalysisComplete}
+          />
+        )}
+
+        {currentStep === 'results' && (
+          <HairstyleRecommendations
+            analysis={analysisResult}
+            recommendations={recommendations}
+            userId={user.id}
+            onSelect={handleHairstyleSelect}
+          />
+        )}
+
+        {currentStep === 'tryon' && (
+          <TryOnViewer
+            userImage={userImage}
+            hairstyle={selectedHairstyle}
+            userId={user.id}
+            onResult={setTryOnResult}
+          />
+        )}
+
+        {currentStep === 'history' && (
+          <AnalysisHistory userId={user.id} />
+        )}
+
+        {currentStep === 'settings' && (
+          <ApiKeySetup userId={user.id} />
+        )}
+      </main>
+    </div>
+  );
+};
+
+export default UserDashboard;
+```
+
+### **3. صفحة إحصائيات استخدام API:**
+```javascript
+// components/Profile/ApiUsageStats.jsx
+import React, { useState, useEffect } from 'react';
+import { supabase } from '../../lib/supabaseClient';
+
+const ApiUsageStats = ({ userId }) => {
+  const [stats, setStats] = useState(null);
+
+  useEffect(() => {
+    fetchStats();
+  }, [userId]);
+
+  const fetchStats = async () => {
+    // جلب إحصائيات المستخدم
+    const { data: usageLogs } = await supabase
+      .from('api_usage_logs')
+      .select('*')
+      .eq('user_id', userId)
+      .gte('created_at', new Date(new Date().setMonth(new Date().getMonth() - 1)).toISOString());
+
+    const { data: userData } = await supabase
+      .from('users')
+      .select('api_usage_limit')
+      .eq('id', userId)
+      .single();
+
+    setStats({
+      totalRequests: usageLogs?.length || 0,
+      successfulRequests: usageLogs?.filter(log => log.status === 'success').length || 0,
+      failedRequests: usageLogs?.filter(log => log.status === 'failed').length || 0,
+      limit: userData?.api_usage_limit || 100,
+      remaining: (userData?.api_usage_limit || 100) - (usageLogs?.length || 0)
+    });
+  };
+
+  if (!stats) return <div>جاري التحميل...</div>;
+
+  const usagePercentage = (stats.totalRequests / stats.limit) * 100;
+
+  return (
+    <div className="api-usage-stats">
+      <h4>📊 إحصائيات API</h4>
+      
+      <div className="progress-bar">
+        <div 
+          className="progress-fill" 
+          style={{ width: `${Math.min(usagePercentage, 100)}%` }}
+        />
+      </div>
+      
+      <div className="stats-grid">
+        <div className="stat-item">
+          <span>✅ ناجح</span>
+          <strong>{stats.successfulRequests}</strong>
+        </div>
+        <div className="stat-item">
+          <span>❌ فاشل</span>
+          <strong>{stats.failedRequests}</strong>
+        </div>
+        <div className="stat-item">
+          <span>📊 المتبقي</span>
+          <strong>{stats.remaining}</strong>
+        </div>
+        <div className="stat-item">
+          <span>🎯 الحد</span>
+          <strong>{stats.limit}</strong>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default ApiUsageStats;
+```
+
+---
+
+## 📁 **سادساً: ملفات المشروع والتنصيب**
+
+### **ملف package.json:**
+```json
+{
+  "name": "hair-ai-advisor",
+  "version": "1.0.0",
+  "description": "AI Hairstyle Advisor مع نظام API شخصي لكل مستخدم",
+  "main": "src/index.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "start": "vite preview",
+    "db:migrate": "node scripts/migrate.js"
+  },
+  "dependencies": {
+    "@google/generative-ai": "^0.1.3",
+    "@supabase/supabase-js": "^2.39.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-webcam": "^7.2.0",
+    "react-router-dom": "^6.21.0",
+    "axios": "^1.6.0",
+    "bcryptjs": "^2.4.3",
+    "dotenv": "^16.3.1",
+    "uuid": "^9.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.2.0",
+    "@vitejs/plugin-react": "^4.2.0",
+    "vite": "^5.0.0"
+  }
+}
+```
+
+### **ملف البيئة .env.example:**
+```env
+# Supabase Configuration
+SUPABASE_URL=https://your-project-id.supabase.co
+SUPABASE_ANON_KEY=your-anon-key-here
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key-here
+
+# Note: Gemini API Key is now per-user, not globally stored
+# Users will input their own API keys through the dashboard
+
+# Application Settings
+APP_URL=http://localhost:5173
+NODE_ENV=development
+VITE_APP_NAME=HairAI Advisor
+```
+
+### **ملف Replit .replit:**
+```json
+{
+  "run": "npm run dev -- --host 0.0.0.0",
+  "language": "nodejs",
+  "packager": "npm",
+  "entrypoint": "src/index.jsx",
+  "env": {
+    "PORT": "3000",
+    "NODE_ENV": "production"
+  }
+}
+```
+
+---
+
+## 🔐 **سابعاً: نظام الحماية والتحقق:**
+
+### **Middleware للتحقق من API Key:**
+```javascript
+// middleware/apiKeyValidation.js
+export const validateUserApiKey = async (req, res, next) => {
+  const userId = req.user.id;
+
+  const { data: settings } = await supabase
+    .from('user_settings')
+    .select('gemini_api_key')
+    .eq('user_id', userId)
+    .single();
+
+  if (!settings?.gemini_api_key) {
+    return res.status(400).json({
+      error: 'API_KEY_MISSING',
+      message: 'يرجى إضافة مفتاح Gemini API الخاص بك في الإعدادات'
+    });
+  }
+
+  // التحقق من حدود الاستخدام
+  const { data: usageData } = await supabase
+    .from('api_usage_logs')
+    .select('id', { count: 'exact' })
+    .eq('user_id', userId)
+    .eq('status', 'success')
+    .gte('created_at', new Date(new Date().setMonth(new Date().getMonth() - 1)).toISOString());
+
+  const { data: userData } = await supabase
+    .from('users')
+    .select('api_usage_limit')
+    .eq('id', userId)
+    .single();
+
+  if (usageData.length >= userData.api_usage_limit) {
+    return res.status(429).json({
+      error: 'API_LIMIT_EXCEEDED',
+      message: 'لقد تجاوزت الحد المسموح به من استخدام API لهذا الشهر'
+    });
+  }
+
+  next();
+};
+```
+
+---
+
+## 📚 **ثامناً: ملف README.md الكامل بالعربية:**
+
+```markdown
+# 🚀 منصة AI Hairstyle Advisor
+
+<div dir="rtl" align="right">
+
+## 📖 نبذة عن المشروع
+
+منصة ذكية تتيح لكل مستخدم استخدام مفتاح Gemini API الخاص به لتحليل الوجه واقتراح قصات الشعر المناسبة مع ميزة التجربة الافتراضية.
+
+**🌟 الميزة الفريدة:** كل مستخدم لديه حسابه الخاص مع مفتاح API شخصي!
+
+---
+
+## ✨ المميزات الرئيسية
+
+- 🔑 **نظام API شخصي:** كل مستخدم يدخل مفتاحه الخاص
+- 📸 **تحليل الوجه:** بالذكاء الاصطناعي من Google Gemini
+- 💇 **اقتراح قصات:** مخصصة حسب شكل الوجه ونوع الشعر
+- 🎨 **تجربة افتراضية:** شاهد القصة على وجهك قبل التطبيق
+- 📊 **لوحة تحكم:** تتبع استخدام API الخاص بك
+- 📱 **كاميرا مباشرة:** التقط صورة من الكاميرا مباشرة
+- ☁️ **تخزين سحابي:** جميع الصور محفوظة في Supabase
+
+---
+
+## 🛠️ متطلبات التشغيل
+
+### للتشغيل المحلي:
+- Node.js 18+
+- npm أو yarn
+- Git
+
+### حسابات خارجية:
+- حساب Supabase (مجاني)
+- مفتاح Gemini API من [Google AI Studio](https://makersuite.google.com/app/apikey)
+
+---
+
+## ⚙️ طريقة التثبيت خطوة بخطوة
+
+### 1️⃣ نسخ المشروع:
+```bash
+git clone https://github.com/username/hair-ai-advisor.git
+cd hair-ai-advisor
+npm install
+```
+
+### 2️⃣ إعداد Supabase:
+1. أنشئ مشروع في [Supabase](https://supabase.com)
+2. اذهب إلى SQL Editor
+3. نفذ الملف `database/full_schema.sql`
+4. اذهب إلى Storage وأنشئ المجلدات:
+   - user-uploads
+   - analysis-results
+   - try-on-results
+   - hairstyles
+
+### 3️⃣ إعداد البيئة:
+```bash
+cp .env.example .env
+# عدل ملف .env بمعلومات Supabase
+```
+
+### 4️⃣ التشغيل:
+```bash
+npm run dev
+# سيفتح على http://localhost:5173
+```
+
+---
+
+## ☁️ النشر على Replit
+
+1. اذهب إلى [Replit](https://replit.com)
+2. Import from GitHub
+3. أضف المتغيرات في Secrets
+4. اضغط Run
+
+---
+
+## 🔑 كيفية الحصول على Gemini API Key
+
+1. اذهب إلى [Google AI Studio](https://makersuite.google.com/app/apikey)
+2. سجل الدخول بحساب Google
+3. اضغط "Get API Key"
+4. انسخ المفتاح وأدخله في إعدادات حسابك
+
+---
+
+## 📂 هيكل المشروع
+
+```
+hair-ai-advisor/
+├── src/
+│   ├── components/
+│   │   ├── Auth/
+│   │   │   └── ApiKeySetup.jsx
+│   │   ├── Camera/
+│   │   │   ├── CameraCapture.jsx
+│   │   │   └── ImageUploader.jsx
+│   │   ├── Analysis/
+│   │   │   ├── FaceAnalysis.jsx
+│   │   │   └── TryOnViewer.jsx
+│   │   └── Profile/
+│   │       └── ApiUsageStats.jsx
+│   ├── services/
+│   │   └── gemini/
+│   │       └── userGeminiService.js
+│   └── lib/
+│       └── supabaseClient.js
+├── database/
+│   └── full_schema.sql
+├── .env.example
+├── package.json
+└── README.md
+```
+
+---
+
+## 🎯 استخدام المنصة
+
+1. **سجل حساب جديد**
+2. **أدخل مفتاح API** في الإعدادات
+3. **ارفع صورة** أو التقط واحدة
+4. **احصل على تحليل** وجهك
+5. **تصفح القصات** المقترحة
+6. **جرب القصة** افتراضياً
+
+---
+
+## 📞 الدعم
+
+للمساعدة: افتح Issue على GitHub
+
+</div>
+```
+
+---
+
+## 🎯 **ملف .gitignore النهائي:**
+
+```gitignore
+# Environment
+.env
+.env.local
+.env.production
+
+# Node
+node_modules/
+npm-debug.log
+
+# Build
+dist/
+build/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Supabase
+.supabase/
+
+# Keys
+*.key
+*.pem
+```
+
+---
+
+## 🚀 **للبدء فوراً على Replit:**
+
+1. **انسخ هذا البرومبت كاملاً** وأرسله إلى Replit Agent
+2. **سيقوم Replit تلقائياً بـ:**
+   - إنشاء هيكل المشروع
+   - تثبيت الاعتماديات
+   - إعداد Supabase
+   - بناء الواجهات
+   - تكوين نظام API الشخصي
+
+3. **بعد الانتهاء، أنت تحتاج فقط إلى:**
+   - إنشاء مشروع Supabase
+   - تشغيل ملف schema.sql
+   - رفع الكود على GitHub
+
+---
+
+هذا هو البرومبت الكامل والنهائي. هل تحتاج أي تعديلات إضافية أو توضيحات في أي جزء؟
